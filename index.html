@@ -410,6 +410,18 @@
             margin-bottom: 20px;
         }
         
+        /* AI-assisted KATA update */
+        .btn-ai { background:#7c3aed; color:#fff; }
+        .btn-ai:hover { background:#6d28d9; }
+        .btn-ai:disabled { opacity:.65; cursor:wait; }
+        .ai-note { background:#f5f3ff; border-left:4px solid #7c3aed; padding:14px; border-radius:8px; color:#4c1d95; line-height:1.5; margin-bottom:18px; }
+        .ai-status { display:none; padding:12px; border-radius:8px; margin-top:12px; }
+        .ai-status.show { display:block; }
+        .ai-status.error { background:#fef2f2; color:#b91c1c; }
+        .ai-status.info { background:#eff6ff; color:#1d4ed8; }
+        .ai-clarifications { display:none; background:#fff7ed; color:#9a3412; padding:12px; border-radius:8px; margin-bottom:16px; }
+        .ai-clarifications.show { display:block; }
+
         /* Empty State */
         .empty-state { text-align: center; padding: 60px 20px; background: white; border-radius: 12px; }
         .empty-state h3 { font-size: 1.3em; color: #333; margin-bottom: 10px; }
@@ -635,7 +647,10 @@
 
                 <div class="cycles-header">
                     <h2>KATA Cycles</h2>
-                    <button class="btn btn-primary" onclick="openCycleModal()">+ Add New Cycle</button>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <button class="btn btn-ai" onclick="openAiUpdateModal()">AI Update</button>
+                        <button class="btn btn-primary" onclick="openCycleModal()">+ Add New Cycle</button>
+                    </div>
                 </div>
                 <div id="cyclesContainer"></div>
             </div>
@@ -735,6 +750,30 @@
             </div>
         </div>
 
+        <!-- AI Update Modal -->
+        <div id="aiUpdateModal" class="modal">
+            <div class="modal-content" style="max-width:760px;">
+                <div class="modal-header"><h2 class="modal-title">Prepare KATA Update</h2><button class="close-btn" onclick="closeAiUpdateModal()">×</button></div>
+                <div id="aiBriefStep">
+                    <div class="ai-note"><strong>Write a brief natural-language update.</strong><br>The assistant will use the project and latest cycle as context. Nothing is saved until you review and approve it.</div>
+                    <div class="form-group"><label for="aiUpdateBrief">What has happened since the last update? *</label><textarea id="aiUpdateBrief" rows="7" placeholder="Testing is complete. Two products passed, but Freedom has an issue with the medical screening response. Peter is investigating tomorrow."></textarea></div>
+                    <div id="aiStatus" class="ai-status" role="status" aria-live="polite"></div>
+                    <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeAiUpdateModal()">Cancel</button><button type="button" id="prepareAiButton" class="btn btn-ai" onclick="prepareAiUpdate()">Prepare Update</button></div>
+                </div>
+                <div id="aiReviewStep" class="hidden">
+                    <div class="ai-note">Review and edit the proposed wording. Saving creates a new cycle and preserves the previous one.</div>
+                    <div id="aiClarifications" class="ai-clarifications"></div>
+                    <div class="form-group"><label for="aiActualCondition">Actual Condition *</label><textarea id="aiActualCondition"></textarea></div>
+                    <div class="form-group"><label for="aiTargetCondition">Target Condition *</label><textarea id="aiTargetCondition"></textarea></div>
+                    <div class="form-group"><label for="aiObstacles">Obstacles</label><textarea id="aiObstacles"></textarea></div>
+                    <div class="form-group"><label for="aiNextSteps">Next Steps *</label><textarea id="aiNextSteps"></textarea></div>
+                    <div class="form-group"><label for="aiDeadline">Deadline</label><input type="date" id="aiDeadline"></div>
+                    <div class="form-group"><label for="aiLearnings">Learnings</label><textarea id="aiLearnings"></textarea></div>
+                    <div id="aiSaveStatus" class="ai-status" role="status" aria-live="polite"></div>
+                    <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="backToAiBrief()">Back</button><button type="button" class="btn btn-primary" onclick="saveAiCycle()">Add KATA Cycle</button></div>
+                </div>
+            </div>
+        </div>
         <!-- Info Modal -->
         <div id="infoModal" class="modal">
             <div class="modal-content info-modal-content">
@@ -855,6 +894,8 @@
             localStorage.setItem('kata-accounts-created', 'true');
             console.log('User account setup complete');
         }
+
+        const AI_API_ENDPOINT = 'https://europe-west2-freedom-kata-tracker-v2.cloudfunctions.net/prepareKataUpdate';
 
         // Login
         document.getElementById('loginForm').addEventListener('submit', async (e) => {
@@ -1246,6 +1287,60 @@ project.updatedAt = new Date().toISOString();
                 </div>
             `).join('');
         }
+        // ============================================
+        // AI-ASSISTED KATA UPDATE
+        // ============================================
+        function setAiStatus(id, message, type = 'info') {
+            const el = document.getElementById(id);
+            el.textContent = message || '';
+            el.className = 'ai-status' + (message ? ' show ' + type : '');
+        }
+        function openAiUpdateModal() {
+            if (!projects.find(p => p.id === currentProjectId)) return alert('Open a project first.');
+            document.getElementById('aiUpdateBrief').value = '';
+            document.getElementById('aiBriefStep').classList.remove('hidden');
+            document.getElementById('aiReviewStep').classList.add('hidden');
+            setAiStatus('aiStatus',''); setAiStatus('aiSaveStatus','');
+            document.getElementById('aiUpdateModal').classList.add('active');
+        }
+        function closeAiUpdateModal() { document.getElementById('aiUpdateModal').classList.remove('active'); }
+        function backToAiBrief() { document.getElementById('aiReviewStep').classList.add('hidden'); document.getElementById('aiBriefStep').classList.remove('hidden'); }
+        async function prepareAiUpdate() {
+            const brief = document.getElementById('aiUpdateBrief').value.trim();
+            if (!brief) return setAiStatus('aiStatus','Please enter a brief update first.','error');
+            const project = projects.find(p => p.id === currentProjectId);
+            const latestCycle = project.cycles && project.cycles.length ? project.cycles[0] : null;
+            const btn = document.getElementById('prepareAiButton');
+            btn.disabled = true; btn.textContent = 'Preparing...'; setAiStatus('aiStatus','Preparing the update...','info');
+            try {
+                const token = await auth.currentUser.getIdToken();
+                const response = await fetch(AI_API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({brief,project:{id:project.id,title:project.title,description:project.description,owner:project.owner,status:project.status},latestCycle})});
+                const data = await response.json().catch(()=>({}));
+                if (!response.ok) throw new Error(data.error || 'AI service returned '+response.status);
+                for (const key of ['actualCondition','targetCondition','nextSteps']) if (!data[key] || typeof data[key] !== 'string') throw new Error('The AI response was incomplete.');
+                document.getElementById('aiActualCondition').value=data.actualCondition;
+                document.getElementById('aiTargetCondition').value=data.targetCondition;
+                document.getElementById('aiObstacles').value=data.obstacles||'';
+                document.getElementById('aiNextSteps').value=data.nextSteps;
+                document.getElementById('aiDeadline').value=/^\d{4}-\d{2}-\d{2}$/.test(data.deadline||'')?data.deadline:'';
+                document.getElementById('aiLearnings').value=data.learnings||'';
+                const c=document.getElementById('aiClarifications');
+                if (Array.isArray(data.clarifications)&&data.clarifications.length){c.textContent='Points to check: '+data.clarifications.join(' | ');c.classList.add('show');}else{c.textContent='';c.classList.remove('show');}
+                document.getElementById('aiBriefStep').classList.add('hidden'); document.getElementById('aiReviewStep').classList.remove('hidden');
+            } catch(e) { setAiStatus('aiStatus','Could not prepare the update: '+e.message,'error'); }
+            finally { btn.disabled=false; btn.textContent='Prepare Update'; }
+        }
+        async function saveAiCycle() {
+            const project=projects.find(p=>p.id===currentProjectId);
+            const actualCondition=document.getElementById('aiActualCondition').value.trim();
+            const targetCondition=document.getElementById('aiTargetCondition').value.trim();
+            const nextSteps=document.getElementById('aiNextSteps').value.trim();
+            if(!actualCondition||!targetCondition||!nextSteps) return setAiStatus('aiSaveStatus','Actual Condition, Target Condition and Next Steps are required.','error');
+            const cycle={id:'cycle_'+Date.now(),actualCondition,targetCondition,obstacles:document.getElementById('aiObstacles').value.trim(),nextSteps,deadline:document.getElementById('aiDeadline').value,learnings:document.getElementById('aiLearnings').value.trim(),createdAt:new Date().toISOString(),createdBy:currentUser.name,preparedWithAI:true,sourceBrief:document.getElementById('aiUpdateBrief').value.trim()};
+            if(!project.cycles) project.cycles=[]; project.cycles.unshift(cycle); project.updatedAt=new Date().toISOString(); project.updatedBy=currentUser.name;
+            if(await saveProject(project)){closeAiUpdateModal();renderCycles(project);}else{project.cycles=project.cycles.filter(c=>c.id!==cycle.id);}
+        }
+
         // ============================================
         // MODAL FUNCTIONS
         // ============================================
