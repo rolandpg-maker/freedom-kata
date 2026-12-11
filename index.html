@@ -535,6 +535,22 @@
     padding-top: 20px;
 }
 
+
+/* 2027 objectives */
+.objectives-panel{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;margin:0 0 22px;box-shadow:0 2px 7px #0000000b}
+.objectives-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.objectives-heading h2{margin:0;font-size:1.25rem}
+.objectives-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.objective-item{padding:14px;border:1px solid #e5e7eb;border-radius:9px;background:#f8fafc}
+.objective-item h3{font-size:1rem;margin:5px 0 7px}
+.objective-item p{font-size:.9rem;line-height:1.45;color:#475569;margin:0}
+.objective-code{font-size:.78rem;color:#7c3aed;font-weight:700}
+.objective-retired{opacity:.65}
+.objective-form{border:1px solid #ddd;border-radius:9px;padding:15px;margin-top:15px;background:#fafafa}
+.objective-form label{display:block;margin-top:10px;font-weight:600}
+.objective-form input,.objective-form textarea{width:100%;box-sizing:border-box;padding:9px;margin-top:4px;border:1px solid #cbd5e1;border-radius:6px}
+.objective-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.objective-small{font-size:.8rem;color:#64748b}
 </style>
 </head>
 <body>
@@ -589,6 +605,26 @@
 
         <!-- Main Container -->
         <div class="container">
+            <section class="objectives-panel" aria-labelledby="objectivesTitle">
+                <div class="objectives-heading">
+                    <h2 id="objectivesTitle">2027 Company Objectives</h2>
+                    <button id="manageObjectivesButton" class="btn btn-secondary hidden" type="button" onclick="toggleObjectiveManagement()">Manage Objectives</button>
+                </div>
+                <div id="objectivesGrid" class="objectives-grid"><p>Loading objectives...</p></div>
+                <div id="objectivesMessage" class="objective-small" role="status" aria-live="polite"></div>
+                <div id="objectivesManagement" class="hidden">
+                    <p class="objective-small">If this is the first setup, publish the Firebase security rules before initialising the four objectives.</p><button type="button" class="btn btn-secondary" onclick="seedInitialObjectives().catch(e=>alert(e.message))">Initialise four agreed objectives (once)</button><div id="objectivesAdminList"></div>
+                    <form id="objectiveForm" class="objective-form" onsubmit="saveObjective(event)">
+                        <h3 id="objectiveFormHeading">Add objective</h3>
+                        <input type="hidden" id="objectiveEditId">
+                        <label for="objectiveCode">Reference</label><input id="objectiveCode" maxlength="20" required placeholder="OBJ-05">
+                        <label for="objectiveTitleInput">Title</label><input id="objectiveTitleInput" maxlength="140" required>
+                        <label for="objectiveDescription">Description</label><textarea id="objectiveDescription" rows="3" maxlength="650" required></textarea>
+                        <div class="objective-actions"><button class="btn btn-primary" type="submit">Save Objective</button><button class="btn btn-secondary" type="button" onclick="resetObjectiveForm()">Cancel edit</button></div>
+                    </form>
+                </div>
+            </section>
+
             <div class="filters">
                 <select id="statusFilter">
                     <option value="all">All Status</option>
@@ -936,12 +972,57 @@
                 
                 // Load app
                 init();
+                initObjectives();
             } else {
+                if(objectiveListenerAttached){db.ref(OBJECTIVES_PATH).off('value');objectiveListenerAttached=false;}
                 currentUser = null;
                 document.getElementById('loginContainer').classList.remove('hidden');
                 document.getElementById('mainApp').classList.add('hidden');
             }
         });
+
+
+        // 2027 OBJECTIVES: stage 1, independent of existing project records.
+        const OBJECTIVES_ADMIN_UID = 'VzCtIOtt3RPeuoIInftENBEIdBZ2';
+        const OBJECTIVES_PATH = 'companyObjectives/2027';
+        const INITIAL_OBJECTIVES = {
+            'OBJ-01': {code:'OBJ-01',title:'Grow Through Customer Retention',description:'Make it easier and more rewarding for customers to stay with Freedom. Strengthen relationships, improve renewal experiences and maximise retention.',status:'active'},
+            'OBJ-02': {code:'OBJ-02',title:'Make Our Products Available Wherever Customers Need Them',description:'Be easy to find, easy to access and easy to buy from. Expand distribution reach and remove barriers to purchasing.',status:'active'},
+            'OBJ-03': {code:'OBJ-03',title:'Focus on What Matters. Deliver Results.',description:'Prioritise valuable work, complete what we start and recognise achievement. Support clear business objectives and take ownership of delivery.',status:'active'},
+            'OBJ-04': {code:'OBJ-04',title:'Deliver Outstanding Customer Outcomes',description:'Make every interaction easier, clearer and more effective. Improve products, processes and service, particularly for customers with medical conditions or additional support needs.',status:'active'}
+        };
+        let objectiveRecords = {};
+        let objectiveListenerAttached = false;
+        const isObjectivesAdmin = () => !!(auth.currentUser && auth.currentUser.uid === OBJECTIVES_ADMIN_UID);
+        function objectiveText(text) { return escapeHtml(String(text == null ? '' : text)); }
+        function initObjectives() {
+            document.getElementById('manageObjectivesButton').classList.toggle('hidden',!isObjectivesAdmin());
+            if(objectiveListenerAttached) return;
+            objectiveListenerAttached=true;
+            db.ref(OBJECTIVES_PATH).on('value',snapshot=>{
+                objectiveRecords=snapshot.val() || {};
+                renderObjectives();
+            },err=>{
+                document.getElementById('objectivesMessage').textContent='Objectives could not be loaded: '+err.message;
+                objectiveRecords={};renderObjectives();
+            });
+        }
+        function renderObjectives() {
+            const records=Object.values(objectiveRecords).filter(o=>o&&o.status!=='retired').sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+            const grid=document.getElementById('objectivesGrid');
+            grid.innerHTML=records.length?records.map(o=>`<article class="objective-item"><span class="objective-code">${objectiveText(o.code)}</span><h3>${objectiveText(o.title)}</h3><p>${objectiveText(o.description)}</p></article>`).join(''):'<p>No objectives published yet.</p>';
+            if(isObjectivesAdmin()) {
+                const all=Object.entries(objectiveRecords).sort((a,b)=>a[0].localeCompare(b[0]));
+                document.getElementById('objectivesAdminList').innerHTML=all.map(([id,o])=>`<div class="objective-item ${o.status==='retired'?'objective-retired':''}" style="margin:8px 0"><strong>${objectiveText(o.code)}: ${objectiveText(o.title)}</strong> (${o.status==='retired'?'Retired':'Active'})<div class="objective-actions"><button class="btn btn-secondary" type="button" data-objective-edit="${objectiveText(id)}">Edit</button><button class="btn btn-secondary" type="button" data-objective-toggle="${objectiveText(id)}">${o.status==='retired'?'Reactivate':'Retire'}</button></div></div>`).join('');
+            }
+        }
+        function toggleObjectiveManagement(){if(!isObjectivesAdmin())return;document.getElementById('objectivesManagement').classList.toggle('hidden');}
+        function resetObjectiveForm(){document.getElementById('objectiveForm').reset();document.getElementById('objectiveEditId').value='';document.getElementById('objectiveCode').disabled=false;document.getElementById('objectiveFormHeading').textContent='Add objective';}
+        function editObjective(id){if(!isObjectivesAdmin()||!objectiveRecords[id])return;const o=objectiveRecords[id];document.getElementById('objectiveEditId').value=id;document.getElementById('objectiveCode').value=o.code;document.getElementById('objectiveCode').disabled=true;document.getElementById('objectiveTitleInput').value=o.title;document.getElementById('objectiveDescription').value=o.description;document.getElementById('objectiveFormHeading').textContent='Edit '+o.code;document.getElementById('objectiveForm').scrollIntoView({block:'nearest'});}
+        async function saveObjective(event){event.preventDefault();if(!isObjectivesAdmin())return;const id=document.getElementById('objectiveEditId').value||document.getElementById('objectiveCode').value.trim().toUpperCase();const title=document.getElementById('objectiveTitleInput').value.trim();const description=document.getElementById('objectiveDescription').value.trim();if(!/^OBJ-[0-9]{2,3}$/.test(id)||!title||!description)return alert('Use a reference such as OBJ-05 and complete both text fields.');if(!document.getElementById('objectiveEditId').value&&objectiveRecords[id])return alert('That reference already exists.');const record={code:id,title,description,status:objectiveRecords[id]?.status||'active',updatedAt:new Date().toISOString(),updatedBy:auth.currentUser.uid};try{await db.ref(OBJECTIVES_PATH+'/'+id).set(record);resetObjectiveForm();}catch(err){alert('Could not save objective: '+err.message);}}
+        async function toggleObjectiveStatus(id){if(!isObjectivesAdmin()||!objectiveRecords[id])return;const status=objectiveRecords[id].status==='retired'?'active':'retired';if(!confirm((status==='retired'?'Retire':'Reactivate')+' '+id+'? Existing project references will be preserved.'))return;try{await db.ref(OBJECTIVES_PATH+'/'+id).update({status,updatedAt:new Date().toISOString(),updatedBy:auth.currentUser.uid});}catch(err){alert('Could not update objective: '+err.message);}}
+        document.getElementById('objectivesAdminList').addEventListener('click',e=>{const edit=e.target.closest('[data-objective-edit]');const toggle=e.target.closest('[data-objective-toggle]');if(edit)editObjective(edit.dataset.objectiveEdit);if(toggle)toggleObjectiveStatus(toggle.dataset.objectiveToggle);});
+        async function seedInitialObjectives(){if(!isObjectivesAdmin())return;const ref=db.ref(OBJECTIVES_PATH);const result=await ref.transaction(current=>current===null?INITIAL_OBJECTIVES:undefined,undefined,false);if(result.committed)console.info('Initial 2027 objectives created.');}
 
         // ============================================
         // DATABASE FUNCTIONS
