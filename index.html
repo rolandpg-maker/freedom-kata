@@ -613,7 +613,7 @@
                 <div id="objectivesGrid" class="objectives-grid"><p>Loading objectives...</p></div>
                 <div id="objectivesMessage" class="objective-small" role="status" aria-live="polite"></div>
                 <div id="objectivesManagement" class="hidden">
-                    <p class="objective-small">Initialise the four agreed objectives only if no objectives have been published.</p><button type="button" class="btn btn-secondary hidden" onclick="seedInitialObjectives().catch(e=>alert(e.message))">Initialise four agreed objectives (once)</button><div id="objectivesAdminList"></div>
+                    <button type="button" class="btn btn-secondary hidden" onclick="seedInitialObjectives().catch(e=>alert(e.message))">Initialise four agreed objectives (once)</button><div id="objectivesAdminList"></div>
                     <form id="objectiveForm" class="objective-form" onsubmit="saveObjective(event)">
                         <h3 id="objectiveFormHeading">Add objective</h3>
                         <input type="hidden" id="objectiveEditId">
